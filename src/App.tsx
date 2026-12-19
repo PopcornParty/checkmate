@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Analysis } from './components/Analysis';
 import { getSavedGames, deleteGame, type SavedGame } from './lib/storage';
 import './App.css';
