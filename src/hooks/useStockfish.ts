@@ -86,9 +86,7 @@ export function useStockfish() {
     let mate: number | null = null;
     let multipv = 1;
     let pv: string[] = [];
-    let nodes = 0;
-    let nps = 0;
-    let time = 0;
+    // nodes, nps, time are parsed but not currently used in the UI
 
     for (let i = 0; i < tokens.length; i++) {
       if (tokens[i] === 'depth') depth = parseInt(tokens[++i]);
@@ -97,9 +95,9 @@ export function useStockfish() {
         const type = tokens[++i];
         if (type === 'cp') score = parseInt(tokens[++i]);
         else if (type === 'mate') mate = parseInt(tokens[++i]);
-      } else if (tokens[i] === 'nodes') nodes = parseInt(tokens[++i]);
-      else if (tokens[i] === 'nps') nps = parseInt(tokens[++i]);
-      else if (tokens[i] === 'time') time = parseInt(tokens[++i]);
+      } else if (tokens[i] === 'nodes') { i++; }
+      else if (tokens[i] === 'nps') { i++; }
+      else if (tokens[i] === 'time') { i++; }
       else if (tokens[i] === 'pv') {
         pv = tokens.slice(i + 1);
         break;
