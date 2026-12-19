@@ -50,7 +50,6 @@ function validateFen(fen: string): { ok: true } | { ok: false; error: string } {
   try {
     const g = new ChessGame();
     g.reset(fen);
-    // Force a rule check by asking for legal moves
     g.getLegalMoves();
     return { ok: true };
   } catch (e) {
@@ -134,6 +133,8 @@ export default function App() {
     setRenameText(g.name);
   };
 
+  const cancelRename = () => setRenamingId(null);
+
   const commitRename = () => {
     if (!renamingId) return;
     const name = renameText.trim() || 'Untitled Study';
@@ -168,6 +169,7 @@ export default function App() {
             onStartRename={startRename}
             onRenameText={setRenameText}
             onCommitRename={commitRename}
+            onCancelRename={cancelRename}
           />
         )}
         {page === 'analysis' && (
@@ -229,6 +231,7 @@ function Home({
   onStartRename,
   onRenameText,
   onCommitRename,
+  onCancelRename,
 }: {
   onNew: () => void;
   onImportPgn: () => void;
@@ -241,6 +244,7 @@ function Home({
   onStartRename: (g: SavedGame) => void;
   onRenameText: (s: string) => void;
   onCommitRename: () => void;
+  onCancelRename: () => void;
 }) {
   return (
     <div className="home">
@@ -269,7 +273,7 @@ function Home({
                       autoFocus
                     />
                     <button className="small" onClick={onCommitRename}>Save</button>
-                    <button className="small" onClick={() => onStartRename({ ...g, id: '' })}>Cancel</button>
+                    <button className="small" onClick={onCancelRename}>Cancel</button>
                   </>
                 ) : (
                   <>
