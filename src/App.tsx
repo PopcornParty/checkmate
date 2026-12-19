@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Analysis } from './components/Analysis';
-import { getSavedGames, deleteGame, type SavedGame } from './lib/storage';
+import { getSavedGames, deleteGame, renameGame, type SavedGame } from './lib/storage';
+import { ChessGame } from './lib/ChessGame';
 import './App.css';
 
 type Page = 'home' | 'analysis' | 'settings' | 'help';
@@ -32,6 +33,31 @@ function loadSettings(): Settings {
   }
 }
 
+function validatePgn(pgn: string): { ok: true } | { ok: false; error: string } {
+  try {
+    const g = new ChessGame();
+    if (!g.loadPgn(pgn)) return { ok: false, error: 'Invalid or illegal PGN. No moves were loaded.' };
+    if (g.getHistory().length === 0 && !pgn.includes('[')) {
+      return { ok: false, error: 'PGN contained no playable moves.' };
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Failed to parse PGN' };
+  }
+}
+
+function validateFen(fen: string): { ok: true } | { ok: false; error: string } {
+  try {
+    const g = new ChessGame();
+    g.reset(fen);
+    // Force a rule check by asking for legal moves
+    g.getLegalMoves();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Invalid FEN' };
+  }
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>('home');
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -39,9 +65,12 @@ export default function App() {
   const [analysisKey, setAnalysisKey] = useState(0);
   const [startFen, setStartFen] = useState<string | undefined>();
   const [startPgn, setStartPgn] = useState<string | undefined>();
+  const [startSavedId, setStartSavedId] = useState<string | undefined>();
   const [importOpen, setImportOpen] = useState<'pgn' | 'fen' | null>(null);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
 
   useEffect(() => {
     setSaved(getSavedGames());
@@ -51,9 +80,10 @@ export default function App() {
     localStorage.setItem('checkmate-settings', JSON.stringify(settings));
   }, [settings]);
 
-  const startNew = (fen?: string, pgn?: string) => {
+  const startNew = (fen?: string, pgn?: string, savedId?: string) => {
     setStartFen(fen);
     setStartPgn(pgn);
+    setStartSavedId(savedId);
     setAnalysisKey((k) => k + 1);
     setPage('analysis');
   };
@@ -65,8 +95,9 @@ export default function App() {
       return;
     }
     if (importOpen === 'pgn') {
-      if (!text.includes('1.') && !text.includes('[Event') && text.split(/\s+/).length < 2) {
-        setImportError('Does not look like PGN');
+      const result = validatePgn(text);
+      if (!result.ok) {
+        setImportError(result.error);
         return;
       }
       startNew(undefined, text);
@@ -74,9 +105,9 @@ export default function App() {
       setImportText('');
       setImportError('');
     } else if (importOpen === 'fen') {
-      const parts = text.split(/\s+/);
-      if (parts.length < 4 || !parts[0].includes('/')) {
-        setImportError('Invalid FEN format');
+      const result = validateFen(text);
+      if (!result.ok) {
+        setImportError(result.error);
         return;
       }
       startNew(text, undefined);
@@ -87,8 +118,8 @@ export default function App() {
   };
 
   const loadStudy = (g: SavedGame) => {
-    if (g.pgn && g.pgn.trim()) startNew(undefined, g.pgn);
-    else startNew(g.fen);
+    if (g.pgn && g.pgn.trim()) startNew(undefined, g.pgn, g.id);
+    else startNew(g.fen, undefined, g.id);
   };
 
   const handleDelete = (id: string, name: string) => {
@@ -96,6 +127,19 @@ export default function App() {
       deleteGame(id);
       setSaved(getSavedGames());
     }
+  };
+
+  const startRename = (g: SavedGame) => {
+    setRenamingId(g.id);
+    setRenameText(g.name);
+  };
+
+  const commitRename = () => {
+    if (!renamingId) return;
+    const name = renameText.trim() || 'Untitled Study';
+    renameGame(renamingId, name);
+    setSaved(getSavedGames());
+    setRenamingId(null);
   };
 
   return (
@@ -119,6 +163,11 @@ export default function App() {
             saved={saved}
             onLoad={loadStudy}
             onDelete={handleDelete}
+            renamingId={renamingId}
+            renameText={renameText}
+            onStartRename={startRename}
+            onRenameText={setRenameText}
+            onCommitRename={commitRename}
           />
         )}
         {page === 'analysis' && (
@@ -126,6 +175,8 @@ export default function App() {
             key={analysisKey}
             initialFen={startFen}
             initialPgn={startPgn}
+            initialSavedId={startSavedId}
+            theme={settings.theme}
             onBack={() => setPage('home')}
           />
         )}
@@ -173,6 +224,11 @@ function Home({
   saved,
   onLoad,
   onDelete,
+  renamingId,
+  renameText,
+  onStartRename,
+  onRenameText,
+  onCommitRename,
 }: {
   onNew: () => void;
   onImportPgn: () => void;
@@ -180,6 +236,11 @@ function Home({
   saved: SavedGame[];
   onLoad: (g: SavedGame) => void;
   onDelete: (id: string, name: string) => void;
+  renamingId: string | null;
+  renameText: string;
+  onStartRename: (g: SavedGame) => void;
+  onRenameText: (s: string) => void;
+  onCommitRename: () => void;
 }) {
   return (
     <div className="home">
@@ -199,9 +260,25 @@ function Home({
           <ul className="saved-list">
             {saved.map((g) => (
               <li key={g.id}>
-                <button className="linkish" onClick={() => onLoad(g)}>{g.name}</button>
-                <span className="meta">{new Date(g.updated).toLocaleString()}</span>
-                <button className="small danger" onClick={() => onDelete(g.id, g.name)}>Delete</button>
+                {renamingId === g.id ? (
+                  <>
+                    <input
+                      value={renameText}
+                      onChange={(e) => onRenameText(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && onCommitRename()}
+                      autoFocus
+                    />
+                    <button className="small" onClick={onCommitRename}>Save</button>
+                    <button className="small" onClick={() => onStartRename({ ...g, id: '' })}>Cancel</button>
+                  </>
+                ) : (
+                  <>
+                    <button className="linkish" onClick={() => onLoad(g)}>{g.name}</button>
+                    <span className="meta">{new Date(g.updated).toLocaleString()}</span>
+                    <button className="small" onClick={() => onStartRename(g)}>Rename</button>
+                    <button className="small danger" onClick={() => onDelete(g.id, g.name)}>Delete</button>
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -304,13 +381,13 @@ function Help() {
     <div className="help">
       <h2>How to use CHECKMATE</h2>
       <ul>
-        <li>Click a piece to select it; legal destinations are highlighted. Click a destination to move.</li>
+        <li>Click a piece to select it; legal destinations are highlighted. Click a destination to move, or drag the piece.</li>
         <li>Or type algebraic moves (Nf3, e4, Qxd5, O-O) in the move box.</li>
         <li>Use Undo / Redo / Flip Board / Reset.</li>
         <li>Import PGN or Load FEN from the home page or the analysis panel.</li>
         <li>Engine analysis starts automatically once Stockfish is ready. Adjust depth and MultiPV in the panel or Settings.</li>
         <li>Click “Explore” on a variation to step through it without changing the main game.</li>
-        <li>Save studies locally — they persist across refreshes.</li>
+        <li>Save studies locally — they persist across refreshes. Rename or delete them from the home page.</li>
         <li>All analysis runs in your browser. No accounts, no server.</li>
       </ul>
       <p>
