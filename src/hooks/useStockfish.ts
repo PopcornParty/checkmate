@@ -1,22 +1,14 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 
-export type EngineInfo = {
-  depth: number;
-  score: number | null; // centipawns from white perspective
-  mate: number | null;
-  pv: string[];
-  multipv: number;
-  nodes: number;
-  nps: number;
-  time: number;
-};
-
 export type EngineLine = {
   multipv: number;
   depth: number;
-  score: number | null;
-  mate: number | null;
-  pv: string[];
+  score: number | null; // centipawns from White's perspective
+  mate: number | null;  // positive = White mates, negative = Black mates
+  pv: string[];         // UCI moves
+  nodes?: number;
+  nps?: number;
+  time?: number;
 };
 
 type EngineState = {
@@ -25,112 +17,176 @@ type EngineState = {
   bestMove: string | null;
   lines: EngineLine[];
   error: string | null;
+  nodes: number;
+  nps: number;
+  time: number;
+  depth: number;
 };
 
 export function useStockfish() {
   const workerRef = useRef<Worker | null>(null);
+  const searchIdRef = useRef(0);
+  const sideToMoveRef = useRef<'w' | 'b'>('w');
   const [state, setState] = useState<EngineState>({
     ready: false,
     thinking: false,
     bestMove: null,
     lines: [],
     error: null,
+    nodes: 0,
+    nps: 0,
+    time: 0,
+    depth: 0,
   });
 
   const optionsRef = useRef({
     depth: 15,
     multipv: 3,
-    threads: 1,
-    hash: 16,
   });
 
   useEffect(() => {
-    // Use BASE_URL so the worker and WASM load correctly under GitHub Pages subdirectory
     const base = import.meta.env.BASE_URL || '/';
     const workerUrl = `${base}stockfish.js`;
-    const worker = new Worker(workerUrl);
+    let worker: Worker;
+    try {
+      worker = new Worker(workerUrl);
+    } catch (e) {
+      setState((s) => ({ ...s, error: 'Failed to start engine worker', ready: false }));
+      return;
+    }
     workerRef.current = worker;
 
-    worker.onmessage = (e) => {
-      const line = e.data as string;
-      if (typeof line !== 'string') return;
+    const onMessage = (e: MessageEvent) => {
+      const line = typeof e.data === 'string' ? e.data : '';
+      if (!line) return;
 
       if (line === 'uciok') {
         worker.postMessage('isready');
       } else if (line === 'readyok') {
         setState((s) => ({ ...s, ready: true, error: null }));
       } else if (line.startsWith('bestmove')) {
-        const parts = line.split(' ');
+        const parts = line.split(/\s+/);
         const move = parts[1];
-        setState((s) => ({ ...s, thinking: false, bestMove: move === '(none)' ? null : move }));
+        setState((s) => ({
+          ...s,
+          thinking: false,
+          bestMove: move === '(none)' ? null : move,
+        }));
       } else if (line.startsWith('info')) {
         parseInfo(line);
       }
     };
 
+    worker.onmessage = onMessage;
     worker.onerror = (err) => {
-      setState((s) => ({ ...s, error: 'Engine error: ' + err.message, ready: false }));
+      setState((s) => ({
+        ...s,
+        error: 'Engine error: ' + (err.message || 'unknown'),
+        ready: false,
+        thinking: false,
+      }));
     };
 
     worker.postMessage('uci');
 
     return () => {
       worker.terminate();
+      workerRef.current = null;
     };
   }, []);
 
   const parseInfo = (line: string) => {
-    const tokens = line.split(' ');
+    const tokens = line.split(/\s+/);
     let depth = 0;
     let score: number | null = null;
     let mate: number | null = null;
     let multipv = 1;
     let pv: string[] = [];
-    // nodes, nps, time are parsed but not currently used in the UI
+    let nodes = 0;
+    let nps = 0;
+    let time = 0;
 
     for (let i = 0; i < tokens.length; i++) {
-      if (tokens[i] === 'depth') depth = parseInt(tokens[++i]);
-      else if (tokens[i] === 'multipv') multipv = parseInt(tokens[++i]);
-      else if (tokens[i] === 'score') {
-        const type = tokens[++i];
-        if (type === 'cp') score = parseInt(tokens[++i]);
-        else if (type === 'mate') mate = parseInt(tokens[++i]);
-      } else if (tokens[i] === 'nodes') { i++; }
-      else if (tokens[i] === 'nps') { i++; }
-      else if (tokens[i] === 'time') { i++; }
-      else if (tokens[i] === 'pv') {
-        pv = tokens.slice(i + 1);
+      const t = tokens[i];
+      if (t === 'depth') depth = parseInt(tokens[++i] || '0', 10);
+      else if (t === 'multipv') multipv = parseInt(tokens[++i] || '1', 10);
+      else if (t === 'score') {
+        const scoreType = tokens[++i] || '';
+        const val = parseInt(tokens[++i] || '0', 10);
+        if (scoreType === 'cp') score = val;
+        else if (scoreType === 'mate') mate = val;
+      } else if (t === 'nodes') nodes = parseInt(tokens[++i] || '0', 10);
+      else if (t === 'nps') nps = parseInt(tokens[++i] || '0', 10);
+      else if (t === 'time') time = parseInt(tokens[++i] || '0', 10);
+      else if (t === 'pv') {
+        pv = tokens.slice(i + 1).filter(Boolean);
         break;
       }
     }
 
     if (depth > 0 && (score !== null || mate !== null)) {
       setState((s) => {
+        const side = sideToMoveRef.current;
+        const whiteScore = score !== null ? (side === 'w' ? score : -score) : null;
+        const whiteMate = mate !== null ? (side === 'w' ? mate : -mate) : null;
+
         const lines = [...s.lines];
-        const existing = lines.findIndex((l) => l.multipv === multipv);
-        const newLine: EngineLine = { multipv, depth, score, mate, pv };
-        if (existing >= 0) lines[existing] = newLine;
+        const idx = lines.findIndex((l) => l.multipv === multipv);
+        const newLine: EngineLine = {
+          multipv,
+          depth,
+          score: whiteScore,
+          mate: whiteMate,
+          pv,
+          nodes,
+          nps,
+          time,
+        };
+        if (idx >= 0) lines[idx] = newLine;
         else lines.push(newLine);
         lines.sort((a, b) => a.multipv - b.multipv);
-        return { ...s, lines: lines.slice(0, optionsRef.current.multipv) };
+        return {
+          ...s,
+          lines: lines.slice(0, optionsRef.current.multipv),
+          nodes: nodes || s.nodes,
+          nps: nps || s.nps,
+          time: time || s.time,
+          depth: Math.max(depth, s.depth),
+        };
       });
     }
   };
 
   const analyze = useCallback((fen: string, depth?: number, multipv?: number) => {
     const worker = workerRef.current;
-    if (!worker || !state.ready) return;
+    if (!worker) return;
 
     const d = depth ?? optionsRef.current.depth;
     const mp = multipv ?? optionsRef.current.multipv;
+    optionsRef.current.depth = d;
+    optionsRef.current.multipv = mp;
 
-    setState((s) => ({ ...s, thinking: true, bestMove: null, lines: [] }));
+    const parts = fen.split(' ');
+    sideToMoveRef.current = (parts[1] === 'b' ? 'b' : 'w');
+
+    searchIdRef.current += 1;
+    setState((s) => ({
+      ...s,
+      thinking: true,
+      bestMove: null,
+      lines: [],
+      depth: 0,
+      nodes: 0,
+      nps: 0,
+      time: 0,
+      error: null,
+    }));
 
     worker.postMessage('stop');
     worker.postMessage(`setoption name MultiPV value ${mp}`);
     worker.postMessage(`position fen ${fen}`);
     worker.postMessage(`go depth ${d}`);
-  }, [state.ready]);
+  }, []);
 
   const stop = useCallback(() => {
     workerRef.current?.postMessage('stop');
@@ -140,8 +196,6 @@ export function useStockfish() {
   const setOption = useCallback((name: string, value: number | string) => {
     workerRef.current?.postMessage(`setoption name ${name} value ${value}`);
     if (name === 'MultiPV') optionsRef.current.multipv = Number(value);
-    if (name === 'Threads') optionsRef.current.threads = Number(value);
-    if (name === 'Hash') optionsRef.current.hash = Number(value);
   }, []);
 
   return {
@@ -149,5 +203,6 @@ export function useStockfish() {
     analyze,
     stop,
     setOption,
+    options: optionsRef.current,
   };
 }
