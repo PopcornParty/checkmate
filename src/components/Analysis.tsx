@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { ChessGame } from '../lib/ChessGame';
-import { Chessboard } from './Chessboard';
+import { Chessboard, type BoardTheme } from './Chessboard';
 import { useStockfish } from '../hooks/useStockfish';
 import { Square, PieceSymbol } from 'chess.js';
 import { saveGame } from '../lib/storage';
@@ -10,7 +10,7 @@ type Settings = {
   multipv: number;
   autoAnalyze: boolean;
   showCoords: boolean;
-  theme: 'classic' | 'green' | 'blue';
+  theme: BoardTheme;
   evalPerspective: 'white' | 'side';
 };
 
@@ -35,8 +35,10 @@ function loadSettings(): Settings {
 export const Analysis: React.FC<{
   initialFen?: string;
   initialPgn?: string;
+  initialSavedId?: string;
+  theme?: BoardTheme;
   onBack?: () => void;
-}> = ({ initialFen, initialPgn, onBack }) => {
+}> = ({ initialFen, initialPgn, initialSavedId, theme: themeProp, onBack }) => {
   const [game] = useState(() => {
     const g = new ChessGame();
     if (initialPgn) g.loadPgn(initialPgn);
@@ -45,7 +47,10 @@ export const Analysis: React.FC<{
   });
   const [state, setState] = useState(game.getState());
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
-  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [settings, setSettings] = useState<Settings>(() => {
+    const s = loadSettings();
+    return themeProp ? { ...s, theme: themeProp } : s;
+  });
   const [selected, setSelected] = useState<Square | null>(null);
   const [promotionPending, setPromotionPending] = useState<{ from: Square; to: Square } | null>(null);
   const [algInput, setAlgInput] = useState('');
@@ -54,14 +59,14 @@ export const Analysis: React.FC<{
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
   const [studyName, setStudyName] = useState('Untitled Study');
-  const [savedId, setSavedId] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(initialSavedId ?? null);
   const [message, setMessage] = useState('');
   const [exploring, setExploring] = useState(false);
   const [exploreMoves, setExploreMoves] = useState<string[]>([]);
   const [exploreIdx, setExploreIdx] = useState(0);
 
   const engine = useStockfish();
-  const lastAnalyzedFen = useRef<string>('');
+  const lastAnalyzedKey = useRef<string>('');
 
   const updateState = useCallback(() => {
     setState(game.getState());
@@ -70,13 +75,13 @@ export const Analysis: React.FC<{
   }, [game]);
 
   useEffect(() => {
-    if (!engine.ready || !settings.autoAnalyze) return;
+    if (!engine.ready || !settings.autoAnalyze || exploring) return;
     const fen = state.fen;
     const key = `${fen}|${settings.depth}|${settings.multipv}`;
-    if (key === lastAnalyzedFen.current) return;
-    lastAnalyzedFen.current = key;
+    if (key === lastAnalyzedKey.current) return;
+    lastAnalyzedKey.current = key;
     engine.analyze(fen, settings.depth, settings.multipv);
-  }, [engine.ready, state.fen, settings.autoAnalyze, settings.depth, settings.multipv]);
+  }, [engine.ready, state.fen, settings.autoAnalyze, settings.depth, settings.multipv, exploring]);
 
   useEffect(() => {
     localStorage.setItem('checkmate-settings', JSON.stringify(settings));
@@ -86,12 +91,10 @@ export const Analysis: React.FC<{
     const moves = game.getLegalMoves(from);
     const legal = moves.find((m) => m.to === to);
     if (!legal) return false;
-
     if (legal.promotion && !promotion) {
       setPromotionPending({ from, to });
       return true;
     }
-
     const result = game.makeMove({ from, to, promotion: promotion ?? legal.promotion });
     if (result) {
       updateState();
@@ -119,12 +122,8 @@ export const Analysis: React.FC<{
     }
   };
 
-  const handleUndo = () => {
-    if (game.undo()) updateState();
-  };
-  const handleRedo = () => {
-    if (game.redo()) updateState();
-  };
+  const handleUndo = () => { if (game.undo()) updateState(); };
+  const handleRedo = () => { if (game.redo()) updateState(); };
   const handleReset = () => {
     game.reset();
     updateState();
@@ -155,8 +154,8 @@ export const Analysis: React.FC<{
       setImportText('');
       setImportError('');
       setMessage('FEN loaded');
-    } catch {
-      setImportError('Invalid FEN. Position unchanged.');
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : 'Invalid FEN. Position unchanged.');
     }
   };
 
@@ -179,34 +178,45 @@ export const Analysis: React.FC<{
     setExploreMoves(pv);
     setExploreIdx(0);
     setExploring(true);
+    setSelected(null);
   };
 
   const stepExplore = (dir: 1 | -1) => {
     setExploreIdx((i) => Math.max(0, Math.min(exploreMoves.length, i + dir)));
   };
 
-  const previewFen = (() => {
-    if (!exploring || exploreIdx === 0) return state.fen;
+  const preview = useMemo(() => {
+    if (!exploring) return null;
     try {
       const temp = new ChessGame(state.fen);
+      let last: { from: Square; to: Square } | null = null;
       for (let i = 0; i < exploreIdx && i < exploreMoves.length; i++) {
         const uci = exploreMoves[i];
         const from = uci.slice(0, 2) as Square;
         const to = uci.slice(2, 4) as Square;
         const promo = uci.length > 4 ? (uci[4] as PieceSymbol) : undefined;
         if (!temp.makeMove({ from, to, promotion: promo })) break;
+        last = { from, to };
       }
-      return temp.getFen();
+      const st = temp.getState();
+      return { ...st, lastMove: last };
     } catch {
-      return state.fen;
+      return null;
     }
-  })();
+  }, [exploring, exploreIdx, exploreMoves, state.fen]);
 
-  const displayFen = exploring ? previewFen : state.fen;
-  const legalMoves = selected ? game.getLegalMoves(selected) : [];
+  const displayFen = preview?.fen ?? state.fen;
+  const displayTurn = preview?.turn ?? state.turn;
+  const displayInCheck = preview?.inCheck ?? state.inCheck;
+  const displayCheckmate = preview?.isCheckmate ?? state.isCheckmate;
+  const displayStalemate = preview?.isStalemate ?? state.isStalemate;
+  const displayDraw = preview?.isDraw ?? state.isDraw;
+  const displayGameOver = preview?.isGameOver ?? state.isGameOver;
+  const displayLastMove = exploring ? (preview?.lastMove ?? null) : (state.history.length ? { from: state.history[state.history.length - 1].from, to: state.history[state.history.length - 1].to } : null);
+
+  const legalMoves = selected && !exploring ? game.getLegalMoves(selected) : [];
   const legalDest = legalMoves.map((m) => m.to);
   const captureDest = legalMoves.filter((m) => m.captured).map((m) => m.to);
-
   const bestLine = engine.lines[0];
 
   return (
@@ -216,21 +226,18 @@ export const Analysis: React.FC<{
         <Chessboard
           fen={displayFen}
           orientation={orientation}
-          lastMove={
-            !exploring && state.history.length
-              ? { from: state.history[state.history.length - 1].from, to: state.history[state.history.length - 1].to }
-              : null
-          }
+          lastMove={displayLastMove}
           legalDestinations={exploring ? [] : legalDest}
           captureDestinations={exploring ? [] : captureDest}
           onMove={(from, to) => tryMove(from, to)}
           showCoordinates={settings.showCoords}
-          inCheck={state.inCheck}
-          turn={state.turn}
+          inCheck={displayInCheck}
+          turn={displayTurn}
           selected={exploring ? null : selected}
           onSelect={setSelected}
           promotionPending={promotionPending}
           onPromotionChoose={handlePromotionChoose}
+          theme={settings.theme}
         />
         <div className="board-controls">
           <button onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>Flip Board</button>
@@ -242,8 +249,7 @@ export const Analysis: React.FC<{
               type="checkbox"
               checked={settings.showCoords}
               onChange={(e) => setSettings((s) => ({ ...s, showCoords: e.target.checked }))}
-            />{' '}
-            Coords
+            />{' '}Coords
           </label>
         </div>
         <div className="alg-input">
@@ -258,11 +264,11 @@ export const Analysis: React.FC<{
           {algError && <span className="error">{algError}</span>}
         </div>
         <div className="status">
-          {state.isCheckmate && 'Checkmate!'}
-          {state.isStalemate && 'Stalemate'}
-          {state.isDraw && !state.isStalemate && 'Draw'}
-          {state.inCheck && !state.isGameOver && 'Check'}
-          {!state.isGameOver && ` ${state.turn === 'w' ? 'White' : 'Black'} to move`}
+          {displayCheckmate && 'Checkmate!'}
+          {displayStalemate && 'Stalemate'}
+          {displayDraw && !displayStalemate && 'Draw'}
+          {displayInCheck && !displayGameOver && 'Check'}
+          {!displayGameOver && ` ${displayTurn === 'w' ? 'White' : 'Black'} to move`}
           {exploring && ' (exploring variation)'}
         </div>
         {message && <div className="message">{message}</div>}
@@ -338,8 +344,7 @@ export const Analysis: React.FC<{
                 type="checkbox"
                 checked={settings.autoAnalyze}
                 onChange={(e) => setSettings((s) => ({ ...s, autoAnalyze: e.target.checked }))}
-              />{' '}
-              Auto
+              />{' '}Auto
             </label>
           </div>
           {exploring && (
@@ -359,7 +364,7 @@ export const Analysis: React.FC<{
             onChange={(e) => setStudyName(e.target.value)}
             placeholder="Study name"
           />
-          <button onClick={handleSave}>Save Study</button>
+          <button onClick={handleSave}>{savedId ? 'Update Study' : 'Save Study'}</button>
           <button onClick={() => navigator.clipboard.writeText(game.getPgn())}>Copy PGN</button>
           <button onClick={() => navigator.clipboard.writeText(state.fen)}>Copy FEN</button>
           <div className="import-buttons">
