@@ -24,6 +24,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .logo {
@@ -81,7 +83,8 @@ nav button:hover {
   display: flex;
   gap: 1rem;
   justify-content: center;
-  margin-bottom: 3rem;
+  margin-bottom: 2rem;
+  flex-wrap: wrap;
 }
 
 button {
@@ -101,8 +104,32 @@ button.primary {
   font-weight: 600;
 }
 
-button:hover {
+button:hover:not(:disabled) {
   filter: brightness(1.1);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.small {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+button.danger {
+  color: #ff6b6b;
+  border-color: #ff6b6b;
+}
+
+button.linkish {
+  background: none;
+  border: none;
+  color: #ff6b35;
+  padding: 0;
+  text-align: left;
+  font-size: 1rem;
 }
 
 .features {
@@ -133,6 +160,40 @@ button:hover {
   color: #ffb;
 }
 
+.saved-section {
+  margin: 2rem 0;
+  text-align: left;
+}
+
+.saved-section h2 {
+  color: #ff6b35;
+  margin-bottom: 0.75rem;
+}
+
+.saved-list {
+  list-style: none;
+}
+
+.saved-list li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #333;
+  flex-wrap: wrap;
+}
+
+.meta {
+  color: #888;
+  font-size: 0.85rem;
+  margin-left: auto;
+}
+
+.empty {
+  color: #888;
+  font-style: italic;
+}
+
 .analysis-page {
   display: flex;
   flex-wrap: wrap;
@@ -146,10 +207,15 @@ button:hover {
   flex: 1 1 500px;
 }
 
+.back-btn {
+  margin-bottom: 0.5rem;
+}
+
 .chessboard-container {
   width: 100%;
   max-width: 600px;
   margin: 0 auto;
+  position: relative;
 }
 
 .chessboard {
@@ -168,6 +234,7 @@ button:hover {
   cursor: pointer;
   font-size: clamp(1.5rem, 6vw, 3rem);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .square.light { background: #f0d9b5; }
@@ -179,13 +246,23 @@ button:hover {
 .piece {
   line-height: 1;
   text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  pointer-events: none;
 }
 
 .legal-dot {
   position: absolute;
-  width: 20%;
-  height: 20%;
-  background: rgba(0,0,0,0.3);
+  width: 22%;
+  height: 22%;
+  background: rgba(0,0,0,0.35);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.capture-ring {
+  position: absolute;
+  width: 85%;
+  height: 85%;
+  border: 3px solid rgba(0,0,0,0.45);
   border-radius: 50%;
   pointer-events: none;
 }
@@ -195,6 +272,7 @@ button:hover {
   font-size: 0.65rem;
   color: #555;
   font-weight: 600;
+  pointer-events: none;
 }
 
 .coord.rank { top: 2px; left: 2px; }
@@ -206,9 +284,28 @@ button:hover {
   flex-wrap: wrap;
   margin-top: 0.75rem;
   justify-content: center;
+  align-items: center;
 }
 
-.status {
+.alg-input {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.alg-input input {
+  padding: 0.5rem;
+  background: #1a1a1a;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 4px;
+  min-width: 200px;
+}
+
+.status, .message {
   text-align: center;
   margin-top: 0.5rem;
   font-weight: 600;
@@ -230,16 +327,22 @@ button:hover {
 }
 
 .eval-bar {
-  height: 12px;
+  height: 14px;
   background: #333;
-  border-radius: 6px;
+  border-radius: 7px;
   overflow: hidden;
   margin: 0.5rem 0;
 }
+
 .eval-fill {
   height: 100%;
   background: linear-gradient(90deg, #eee 0%, #ff6b35 100%);
   transition: width 0.3s;
+}
+
+.best-move {
+  margin: 0.5rem 0;
+  font-size: 1rem;
 }
 
 .engine-line {
@@ -249,6 +352,8 @@ button:hover {
   font-size: 0.85rem;
   padding: 0.25rem 0;
   border-bottom: 1px solid #333;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 .score {
@@ -257,11 +362,27 @@ button:hover {
   color: #ff6b35;
 }
 
-.pv { flex: 1; color: #ccc; }
+.pv {
+  flex: 1;
+  color: #ccc;
+  word-break: break-all;
+}
+
 .depth { color: #888; }
 
+.engine-controls, .explore-controls {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+  align-items: center;
+}
+
+.import-panel input,
 .import-panel textarea,
-.import-panel input {
+.settings input,
+.settings select,
+.modal textarea {
   width: 100%;
   background: #1a1a1a;
   color: #eee;
@@ -272,6 +393,12 @@ button:hover {
   font-family: monospace;
 }
 
+.import-buttons {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
 .moves {
   font-family: monospace;
   font-size: 0.9rem;
@@ -280,8 +407,85 @@ button:hover {
 
 .error { color: #ff6b6b; }
 
+.promotion-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.promotion-dialog {
+  background: #222;
+  padding: 1.25rem;
+  border-radius: 8px;
+  border: 1px solid #ff6b35;
+  text-align: center;
+}
+
+.promo-btn {
+  font-size: 2rem;
+  margin: 0.25rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.promo-btn span {
+  display: block;
+  font-size: 0.75rem;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 1rem;
+}
+
+.modal {
+  background: #222;
+  padding: 1.5rem;
+  border-radius: 8px;
+  border: 1px solid #444;
+  max-width: 500px;
+  width: 100%;
+}
+
+.modal h3 {
+  color: #ff6b35;
+  margin-bottom: 0.75rem;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.setting-row {
+  margin: 1rem 0;
+}
+
+.setting-row label {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.hint {
+  font-size: 0.85rem;
+  color: #888;
+  margin-top: 0.25rem;
+}
+
 @media (max-width: 768px) {
   .analysis-page { flex-direction: column; }
   .chessboard-container { max-width: 100%; }
   .home h1 { font-size: 2.5rem; }
+  .header { padding: 0.5rem 1rem; }
+  nav button { margin: 0.25rem 0.25rem 0 0; }
 }
