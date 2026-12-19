@@ -83,9 +83,13 @@ export class ChessGame {
   redo(): Move | null {
     if (this.redoStack.length === 0) return null;
     const move = this.redoStack.pop()!;
-    this.chess.move(move);
-    this.history.push(move);
-    return move;
+    try {
+      this.chess.move(move);
+      this.history.push(move);
+      return move;
+    } catch {
+      return null;
+    }
   }
 
   reset(fen?: string) {
@@ -96,7 +100,9 @@ export class ChessGame {
 
   loadPgn(pgn: string): boolean {
     try {
-      this.chess.loadPgn(pgn);
+      const temp = new Chess();
+      temp.loadPgn(pgn);
+      this.chess = temp;
       this.history = this.chess.history({ verbose: true }) as Move[];
       this.redoStack = [];
       return true;
@@ -120,5 +126,19 @@ export class ChessGame {
       isStalemate: this.isStalemate(),
       isDraw: this.isDraw(),
     };
+  }
+
+  /** Convert UCI move to SAN without modifying the real game */
+  uciToSan(uci: string, fen?: string): string {
+    try {
+      const temp = new Chess(fen ?? this.getFen());
+      const from = uci.slice(0, 2) as Square;
+      const to = uci.slice(2, 4) as Square;
+      const promotion = uci.length > 4 ? (uci[4] as PieceSymbol) : undefined;
+      const move = temp.move({ from, to, promotion });
+      return move?.san ?? uci;
+    } catch {
+      return uci;
+    }
   }
 }

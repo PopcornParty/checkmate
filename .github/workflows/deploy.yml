@@ -25,16 +25,25 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: 'npm'
 
       - name: Download Stockfish engine
         run: |
           mkdir -p public
-          curl -L -o public/stockfish.js https://github.com/nmrugg/stockfish.js/releases/download/v19.0.2/stockfish-19-lite-single.js
-          curl -L -o public/stockfish.wasm https://github.com/nmrugg/stockfish.js/releases/download/v19.0.2/stockfish-19-lite-single.wasm
+          curl -fL -o public/stockfish.js https://github.com/nmrugg/stockfish.js/releases/download/v19.0.2/stockfish-19-lite-single.js
+          curl -fL -o public/stockfish.wasm https://github.com/nmrugg/stockfish.js/releases/download/v19.0.2/stockfish-19-lite-single.wasm
           ls -lh public/stockfish.*
+          test -s public/stockfish.js
+          test -s public/stockfish.wasm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc -b --noEmit
+
+      - name: Test
+        run: npm test -- --run
 
       - name: Build
         run: npm run build

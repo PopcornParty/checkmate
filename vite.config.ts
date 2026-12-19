@@ -1,8 +1,6 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
-// Base path must match the GitHub repository name for project pages:
-// https://USERNAME.github.io/checkmate/
 export default defineConfig({
   plugins: [react()],
   base: '/checkmate/',
@@ -15,5 +13,9 @@ export default defineConfig({
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'require-corp',
     },
+  },
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts'],
   },
 });
