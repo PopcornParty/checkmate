@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Square } from '../lib/chess.js';
+import { Square } from 'chess.js';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['1', '2', '3', '4', '5', '6', '7', '8'];

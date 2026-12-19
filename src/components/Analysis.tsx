@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ChessGame } from '../lib/ChessGame';
 import { Chessboard } from './Chessboard';
 import { useStockfish } from '../hooks/useStockfish';
-import { Square } from '../lib/chess.js';
+import { Square } from 'chess.js';
 
 export const Analysis: React.FC = () => {
   const [game] = useState(() => new ChessGame());

@@ -1,4 +1,4 @@
-import { Chess, Square, Move, PieceSymbol, Color } from './chess.js';
+import { Chess, Square, Move, PieceSymbol, Color } from 'chess.js';
 
 export type GameState = {
   fen: string;
