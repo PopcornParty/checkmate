@@ -3,9 +3,9 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 export type EngineLine = {
   multipv: number;
   depth: number;
-  score: number | null; // centipawns from White's perspective
-  mate: number | null;  // positive = White mates, negative = Black mates
-  pv: string[];         // UCI moves
+  score: number | null;
+  mate: number | null;
+  pv: string[];
   nodes?: number;
   nps?: number;
   time?: number;
@@ -23,10 +23,22 @@ type EngineState = {
   depth: number;
 };
 
+type PendingSearch = {
+  id: number;
+  fen: string;
+  depth: number;
+  multipv: number;
+};
+
 export function useStockfish() {
   const workerRef = useRef<Worker | null>(null);
   const searchIdRef = useRef(0);
+  const activeSearchIdRef = useRef(0);
   const sideToMoveRef = useRef<'w' | 'b'>('w');
+  const awaitingBestmoveRef = useRef(false);
+  const pendingRef = useRef<PendingSearch | null>(null);
+  const optionsRef = useRef({ depth: 15, multipv: 3 });
+
   const [state, setState] = useState<EngineState>({
     ready: false,
     thinking: false,
@@ -39,10 +51,28 @@ export function useStockfish() {
     depth: 0,
   });
 
-  const optionsRef = useRef({
-    depth: 15,
-    multipv: 3,
-  });
+  const startSearch = useCallback((id: number, fen: string, depth: number, multipv: number) => {
+    const worker = workerRef.current;
+    if (!worker) return;
+    const parts = fen.split(' ');
+    sideToMoveRef.current = parts[1] === 'b' ? 'b' : 'w';
+    activeSearchIdRef.current = id;
+    awaitingBestmoveRef.current = true;
+    setState((s) => ({
+      ...s,
+      thinking: true,
+      bestMove: null,
+      lines: [],
+      depth: 0,
+      nodes: 0,
+      nps: 0,
+      time: 0,
+      error: null,
+    }));
+    worker.postMessage(`setoption name MultiPV value ${multipv}`);
+    worker.postMessage(`position fen ${fen}`);
+    worker.postMessage(`go depth ${depth}`);
+  }, []);
 
   useEffect(() => {
     const base = import.meta.env.BASE_URL || '/';
@@ -50,7 +80,7 @@ export function useStockfish() {
     let worker: Worker;
     try {
       worker = new Worker(workerUrl);
-    } catch (e) {
+    } catch {
       setState((s) => ({ ...s, error: 'Failed to start engine worker', ready: false }));
       return;
     }
@@ -65,14 +95,26 @@ export function useStockfish() {
       } else if (line === 'readyok') {
         setState((s) => ({ ...s, ready: true, error: null }));
       } else if (line.startsWith('bestmove')) {
+        awaitingBestmoveRef.current = false;
         const parts = line.split(/\s+/);
         const move = parts[1];
-        setState((s) => ({
-          ...s,
-          thinking: false,
-          bestMove: move === '(none)' ? null : move,
-        }));
+        // Only accept bestmove for the search we are currently displaying
+        if (activeSearchIdRef.current === searchIdRef.current) {
+          setState((s) => ({
+            ...s,
+            thinking: false,
+            bestMove: move === '(none)' ? null : move,
+          }));
+        }
+        // If a newer search was requested while we waited, start it now
+        const pending = pendingRef.current;
+        if (pending && pending.id === searchIdRef.current) {
+          pendingRef.current = null;
+          startSearch(pending.id, pending.fen, pending.depth, pending.multipv);
+        }
       } else if (line.startsWith('info')) {
+        // Ignore info that arrives after we have already moved on to a newer search
+        if (activeSearchIdRef.current !== searchIdRef.current) return;
         parseInfo(line);
       }
     };
@@ -85,6 +127,7 @@ export function useStockfish() {
         ready: false,
         thinking: false,
       }));
+      awaitingBestmoveRef.current = false;
     };
 
     worker.postMessage('uci');
@@ -93,7 +136,7 @@ export function useStockfish() {
       worker.terminate();
       workerRef.current = null;
     };
-  }, []);
+  }, [startSearch]);
 
   const parseInfo = (line: string) => {
     const tokens = line.split(/\s+/);
@@ -129,19 +172,9 @@ export function useStockfish() {
         const side = sideToMoveRef.current;
         const whiteScore = score !== null ? (side === 'w' ? score : -score) : null;
         const whiteMate = mate !== null ? (side === 'w' ? mate : -mate) : null;
-
         const lines = [...s.lines];
         const idx = lines.findIndex((l) => l.multipv === multipv);
-        const newLine: EngineLine = {
-          multipv,
-          depth,
-          score: whiteScore,
-          mate: whiteMate,
-          pv,
-          nodes,
-          nps,
-          time,
-        };
+        const newLine: EngineLine = { multipv, depth, score: whiteScore, mate: whiteMate, pv, nodes, nps, time };
         if (idx >= 0) lines[idx] = newLine;
         else lines.push(newLine);
         lines.sort((a, b) => a.multipv - b.multipv);
@@ -160,36 +193,30 @@ export function useStockfish() {
   const analyze = useCallback((fen: string, depth?: number, multipv?: number) => {
     const worker = workerRef.current;
     if (!worker) return;
-
     const d = depth ?? optionsRef.current.depth;
     const mp = multipv ?? optionsRef.current.multipv;
     optionsRef.current.depth = d;
     optionsRef.current.multipv = mp;
 
-    const parts = fen.split(' ');
-    sideToMoveRef.current = (parts[1] === 'b' ? 'b' : 'w');
+    const id = ++searchIdRef.current;
+    const request: PendingSearch = { id, fen, depth: d, multipv: mp };
 
-    searchIdRef.current += 1;
-    setState((s) => ({
-      ...s,
-      thinking: true,
-      bestMove: null,
-      lines: [],
-      depth: 0,
-      nodes: 0,
-      nps: 0,
-      time: 0,
-      error: null,
-    }));
-
-    worker.postMessage('stop');
-    worker.postMessage(`setoption name MultiPV value ${mp}`);
-    worker.postMessage(`position fen ${fen}`);
-    worker.postMessage(`go depth ${d}`);
-  }, []);
+    if (awaitingBestmoveRef.current) {
+      // Stop the previous search and queue this one. bestmove handler will start it.
+      pendingRef.current = request;
+      worker.postMessage('stop');
+      return;
+    }
+    startSearch(id, fen, d, mp);
+  }, [startSearch]);
 
   const stop = useCallback(() => {
-    workerRef.current?.postMessage('stop');
+    const worker = workerRef.current;
+    if (!worker) return;
+    pendingRef.current = null;
+    if (awaitingBestmoveRef.current) {
+      worker.postMessage('stop');
+    }
     setState((s) => ({ ...s, thinking: false }));
   }, []);
 
