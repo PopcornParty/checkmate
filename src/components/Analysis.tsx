@@ -131,24 +131,43 @@ export const Analysis: React.FC<{
   };
 
   const handleLoadPgn = () => {
-    if (!importText.trim()) return;
-    if (game.loadPgn(importText)) {
-      updateState();
-      setImportMode('none');
-      setImportText('');
-      setImportError('');
-      setMessage('PGN loaded');
-    } else {
-      setImportError('Invalid PGN. Position unchanged.');
+    const text = importText.trim();
+    if (!text) {
+      setImportError('Empty PGN');
+      return;
+    }
+    try {
+      const temp = new ChessGame();
+      if (!temp.loadPgn(text) || (temp.getHistory().length === 0 && !text.includes('['))) {
+        setImportError('Invalid or empty PGN. Position unchanged.');
+        return;
+      }
+      if (game.loadPgn(text)) {
+        updateState();
+        setImportMode('none');
+        setImportText('');
+        setImportError('');
+        setMessage('PGN loaded');
+      } else {
+        setImportError('Failed to apply PGN. Position unchanged.');
+      }
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : 'Invalid PGN. Position unchanged.');
     }
   };
 
   const handleLoadFen = () => {
-    if (!importText.trim()) return;
+    const text = importText.trim();
+    if (!text) {
+      setImportError('Empty FEN');
+      return;
+    }
     try {
       const temp = new ChessGame();
-      temp.reset(importText.trim());
-      game.reset(importText.trim());
+      temp.reset(text);
+      // Confirm the position is legal by asking for moves
+      temp.getLegalMoves();
+      game.reset(text);
       updateState();
       setImportMode('none');
       setImportText('');
@@ -250,6 +269,17 @@ export const Analysis: React.FC<{
               checked={settings.showCoords}
               onChange={(e) => setSettings((s) => ({ ...s, showCoords: e.target.checked }))}
             />{' '}Coords
+          </label>
+          <label>
+            Theme{' '}
+            <select
+              value={settings.theme}
+              onChange={(e) => setSettings((s) => ({ ...s, theme: e.target.value as BoardTheme }))}
+            >
+              <option value="classic">Classic</option>
+              <option value="green">Green</option>
+              <option value="blue">Blue</option>
+            </select>
           </label>
         </div>
         <div className="alg-input">

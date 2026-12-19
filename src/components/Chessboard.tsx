@@ -71,6 +71,8 @@ export const Chessboard: React.FC<ChessboardProps> = ({
     const piece = board[square];
     const isFriendly = piece && piece[0] === turn;
     if (!isFriendly) return;
+    e.preventDefault();
+    e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     onSelect(square);
     setDragging({ from: square, x: e.clientX, y: e.clientY });
@@ -78,19 +80,20 @@ export const Chessboard: React.FC<ChessboardProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!dragging) return;
+    e.preventDefault();
     setDragging((d) => d && { ...d, x: e.clientX, y: e.clientY });
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
     if (!dragging) return;
+    e.preventDefault();
     const to = squareFromPoint(e.clientX, e.clientY);
     const from = dragging.from;
     setDragging(null);
     if (to && to !== from) {
       onMove(from, to);
-    } else if (to === from) {
-      // click without drag — keep selection
     }
+    // If released on same square, selection remains (click-to-move fallback)
   };
 
   const handleSquareClick = (square: Square) => {
@@ -116,7 +119,7 @@ export const Chessboard: React.FC<ChessboardProps> = ({
   const draggedPiece = dragging ? board[dragging.from] : null;
 
   return (
-    <div className={`chessboard-container theme-${theme}`}>
+    <div className={`chessboard-container theme-${theme}`} style={{ touchAction: "none" }}>
       <div
         ref={boardRef}
         className={`chessboard ${orientation} theme-${theme}`}

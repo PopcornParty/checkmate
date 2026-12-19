@@ -111,4 +111,29 @@ describe('ChessGame', () => {
     const san = game.uciToSan('e2e4');
     expect(san).toBe('e4');
   });
+
+  it('variation exploration does not mutate original game', () => {
+    game.makeMove('e4');
+    const originalFen = game.getFen();
+    const originalHistory = game.getHistory().length;
+
+    const temp = new ChessGame(originalFen);
+    temp.makeMove('e5');
+    temp.makeMove('Nf3');
+    expect(temp.getFen()).not.toBe(originalFen);
+    expect(temp.isCheck()).toBe(false);
+
+    expect(game.getFen()).toBe(originalFen);
+    expect(game.getHistory().length).toBe(originalHistory);
+  });
+
+  it('variation can produce check and checkmate states', () => {
+    game.reset('r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4');
+    const fen = game.getFen();
+    const temp = new ChessGame(fen);
+    const m = temp.makeMove('Qxf7');
+    expect(m).not.toBeNull();
+    expect(temp.isCheckmate()).toBe(true);
+    expect(game.isCheckmate()).toBe(false);
+  });
 });

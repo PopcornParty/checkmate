@@ -38,6 +38,8 @@ export function useStockfish() {
   const awaitingBestmoveRef = useRef(false);
   const pendingRef = useRef<PendingSearch | null>(null);
   const optionsRef = useRef({ depth: 15, multipv: 3 });
+  // Tracks the FEN of the search we are currently accepting results for
+  const currentFenRef = useRef<string>('');
 
   const [state, setState] = useState<EngineState>({
     ready: false,
@@ -57,6 +59,7 @@ export function useStockfish() {
     const parts = fen.split(' ');
     sideToMoveRef.current = parts[1] === 'b' ? 'b' : 'w';
     activeSearchIdRef.current = id;
+    currentFenRef.current = fen;
     awaitingBestmoveRef.current = true;
     setState((s) => ({
       ...s,
@@ -95,25 +98,29 @@ export function useStockfish() {
       } else if (line === 'readyok') {
         setState((s) => ({ ...s, ready: true, error: null }));
       } else if (line.startsWith('bestmove')) {
+        const wasAwaiting = awaitingBestmoveRef.current;
         awaitingBestmoveRef.current = false;
         const parts = line.split(/\s+/);
         const move = parts[1];
-        // Only accept bestmove for the search we are currently displaying
-        if (activeSearchIdRef.current === searchIdRef.current) {
+        // Only accept bestmove if it belongs to the search that is still the latest one
+        if (wasAwaiting && activeSearchIdRef.current === searchIdRef.current) {
           setState((s) => ({
             ...s,
             thinking: false,
             bestMove: move === '(none)' ? null : move,
           }));
         }
-        // If a newer search was requested while we waited, start it now
+        // Start any queued search now that the previous one has finished
         const pending = pendingRef.current;
         if (pending && pending.id === searchIdRef.current) {
           pendingRef.current = null;
           startSearch(pending.id, pending.fen, pending.depth, pending.multipv);
         }
       } else if (line.startsWith('info')) {
-        // Ignore info that arrives after we have already moved on to a newer search
+        // Strict isolation: only process info while we are awaiting a bestmove
+        // for the currently active search id. This discards stale info from
+        // previous searches that may arrive after a stop or a new position.
+        if (!awaitingBestmoveRef.current) return;
         if (activeSearchIdRef.current !== searchIdRef.current) return;
         parseInfo(line);
       }
@@ -128,6 +135,7 @@ export function useStockfish() {
         thinking: false,
       }));
       awaitingBestmoveRef.current = false;
+      pendingRef.current = null;
     };
 
     worker.postMessage('uci');
@@ -201,8 +209,21 @@ export function useStockfish() {
     const id = ++searchIdRef.current;
     const request: PendingSearch = { id, fen, depth: d, multipv: mp };
 
+    // Always clear displayed results immediately so stale lines never linger
+    setState((s) => ({
+      ...s,
+      thinking: true,
+      bestMove: null,
+      lines: [],
+      depth: 0,
+      nodes: 0,
+      nps: 0,
+      time: 0,
+    }));
+
     if (awaitingBestmoveRef.current) {
-      // Stop the previous search and queue this one. bestmove handler will start it.
+      // Previous search still running: stop it and queue the new one.
+      // The bestmove handler will start the queued search once the engine finishes.
       pendingRef.current = request;
       worker.postMessage('stop');
       return;
@@ -217,7 +238,8 @@ export function useStockfish() {
     if (awaitingBestmoveRef.current) {
       worker.postMessage('stop');
     }
-    setState((s) => ({ ...s, thinking: false }));
+    awaitingBestmoveRef.current = false;
+    setState((s) => ({ ...s, thinking: false, lines: [], bestMove: null }));
   }, []);
 
   const setOption = useCallback((name: string, value: number | string) => {
